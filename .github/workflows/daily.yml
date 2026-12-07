@@ -30,7 +30,7 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest -v
       - name: Restore duplicate history
-        if: github.event_name != 'push' && github.event.inputs.mode != 'dry-run' && github.event.inputs.mode != 'delivery-test'
+        if: (github.event_name != 'push' || contains(github.event.head_commit.message, '[live-deploy]')) && github.event.inputs.mode != 'dry-run' && github.event.inputs.mode != 'delivery-test'
         uses: actions/cache/restore@v4
         with:
           path: .state
@@ -46,7 +46,13 @@ jobs:
           MODE: ${{ github.event.inputs.mode }}
           SCHEDULE: ${{ github.event.schedule }}
           EVENT: ${{ github.event_name }}
+          LIVE_DEPLOY: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[live-deploy]') }}
         run: |
+          if [ "$LIVE_DEPLOY" = true ]; then
+            python job_alert.py --delivery-test
+            python job_alert.py
+            exit 0
+          fi
           if [ "$EVENT" = push ]; then
             python job_alert.py --dry-run
             if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
@@ -65,7 +71,7 @@ jobs:
             *) exit 1 ;;
           esac
       - name: Save delivered job hashes
-        if: always() && github.event_name != 'push' && github.event.inputs.mode != 'dry-run' && github.event.inputs.mode != 'delivery-test' && hashFiles('.state/seen.json') != ''
+        if: always() && (github.event_name != 'push' || contains(github.event.head_commit.message, '[live-deploy]')) && github.event.inputs.mode != 'dry-run' && github.event.inputs.mode != 'delivery-test' && hashFiles('.state/seen.json') != ''
         uses: actions/cache/save@v4
         with:
           path: .state
