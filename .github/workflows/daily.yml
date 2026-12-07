@@ -1,0 +1,72 @@
+name: Private Sector Smart Job Alert
+on:
+  schedule:
+    - cron: '0 2,8,14 * * *'
+    - cron: '0 15 * * 5'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Select operation
+        type: choice
+        default: dry-run
+        options: [dry-run, delivery-test, live, weekly]
+  push:
+    branches: [main]
+    paths: ['job_alert.py', 'test_job_alert.py', 'config.json', 'requirements.txt', '.github/workflows/daily.yml']
+permissions:
+  contents: read
+concurrency:
+  group: private-job-alert
+  cancel-in-progress: false
+jobs:
+  alert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest -v
+      - name: Restore duplicate history
+        if: github.event_name != 'push' && github.event.inputs.mode != 'dry-run' && github.event.inputs.mode != 'delivery-test'
+        uses: actions/cache/restore@v4
+        with:
+          path: .state
+          key: private-job-alert-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: private-job-alert-v1-
+      - name: Collect and notify
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          JOB_ALERT_EMAIL: ${{ secrets.JOB_ALERT_EMAIL }}
+          JOB_ALERT_APP_PASSWORD: ${{ secrets.JOB_ALERT_APP_PASSWORD }}
+          JOB_ALERT_MAIL_LABEL: ${{ vars.JOB_ALERT_MAIL_LABEL }}
+          MODE: ${{ github.event.inputs.mode }}
+          SCHEDULE: ${{ github.event.schedule }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = push ]; then
+            python job_alert.py --dry-run
+            if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
+              python job_alert.py --delivery-test
+            else
+              echo "Telegram credentials missing; delivery verification skipped."
+            fi
+            exit 0
+          fi
+          case "$MODE" in
+            dry-run) python job_alert.py --dry-run ;;
+            delivery-test) python job_alert.py --delivery-test ;;
+            weekly) python job_alert.py --weekly ;;
+            live) python job_alert.py ;;
+            '') if [ "$SCHEDULE" = '0 15 * * 5' ]; then python job_alert.py --weekly; else python job_alert.py; fi ;;
+            *) exit 1 ;;
+          esac
+      - name: Save delivered job hashes
+        if: always() && github.event_name != 'push' && github.event.inputs.mode != 'dry-run' && github.event.inputs.mode != 'delivery-test' && hashFiles('.state/seen.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .state
+          key: private-job-alert-v1-${{ github.run_id }}-${{ github.run_attempt }}

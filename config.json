@@ -1,0 +1,52 @@
+{
+  "salary_threshold_bdt_monthly": 40000,
+  "experience_years": 9,
+  "max_new_per_run": 30,
+  "boards": [
+    {
+      "type": "lever",
+      "id": "lalamove",
+      "company": "Lalamove"
+    },
+    {
+      "type": "lever",
+      "id": "fieldnation",
+      "company": "Field Nation"
+    },
+    {
+      "type": "lever",
+      "id": "aleph",
+      "company": "Aleph"
+    },
+    {
+      "type": "smartrecruiters",
+      "id": "DeliveryHero",
+      "company": "Delivery Hero / foodpanda"
+    },
+    {
+      "type": "smartrecruiters",
+      "id": "AveryDennison",
+      "company": "Avery Dennison"
+    },
+    {
+      "type": "smartrecruiters",
+      "id": "QIMA",
+      "company": "QIMA"
+    },
+    {
+      "type": "smartrecruiters",
+      "id": "ShopUp",
+      "company": "ShopUp"
+    },
+    {
+      "type": "ashby",
+      "id": "Commure",
+      "company": "Commure"
+    },
+    {
+      "type": "greenhouse",
+      "id": "quince",
+      "company": "Quince"
+    }
+  ]
+}
