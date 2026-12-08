@@ -1,14 +1,14 @@
-# Private Sector Smart Job Alert BD — V1.0
+# Private Sector Smart Job Alert BD — V2.0
 Independent of the government job alert repository. No paid AI API or scraping service.
 
 ## Setup
 1. Settings → Secrets and variables → Actions: add repository secrets TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID using the original credentials. GitHub does not expose existing secret values; do not put them in source, logs or chat.
-2. Actions → Private Sector Smart Job Alert → Run workflow. Choose dry-run to test sources, delivery-test to verify Telegram, live to send jobs. Push runs unit tests and live source dry-run plus one labelled Telegram delivery test only if both secrets exist.
-3. Scheduled runs at 08:00, 14:00, 20:00 daily and Friday 21:00 Bangladesh time. GitHub can delay or disable scheduled runs after inactivity. Standard public hosted runners are free; avoid paid runners.
+2. Actions → Private Sector Smart Job Alert → Run workflow. Choose dry-run to test sources, delivery-test to verify Telegram, live to send jobs. Push and PR run unit tests only. Explicit delivery-test sends one labelled diagnostic message.
+3. Scheduled runs at 08:00, 14:00, 20:00 daily Bangladesh time. GitHub can delay or disable scheduled runs after inactivity. Standard public hosted runners are free; avoid paid runners.
 
 ## Filtering
-Bangladesh only, Dhaka priority; assistant/deputy/senior manager, manager, AGM/DGM/GM, heads and equivalent management positions in logistics, supply chain, operations, courier, production, procurement, electrical/EEE, warehouse, distribution, project/facility/admin and related fields. Explicit monthly BDT maximum ≤40,000 excluded. Salary missing/negotiable included. Crossing/ambiguous ranges flagged. Relevance score is heuristic, not hiring probability. Known expired deadlines excluded. First seen is not necessarily published today.
-Canonical URL and company/title/location hashes deduplicate; 90-day cache may be evicted. Up to 30 job messages per run, weekly digest of currently listed matches, urgent reminders for known dates within two days. Source failures reported, total failure exits nonzero. No automatic applications.
+Bangladesh only, Dhaka priority; assistant/deputy/senior manager, manager, AGM/DGM/GM, heads and equivalent management positions in logistics, supply chain, operations, courier, production, procurement, electrical/EEE, warehouse, distribution, project/facility/admin and related fields. Explicit monthly BDT maximum ≤40,000 excluded. Salary missing/negotiable included. Crossing/ambiguous ranges flagged. Relevance score is heuristic, not hiring probability. Known expired deadlines excluded. Only explicitly dated postings published today in Asia/Dhaka are eligible. Undated, older, future and expired jobs are withheld. Email receipt dates and job update dates are not publication dates.
+Canonical URL and company/title/location hashes deduplicate permanently in data/sent_jobs.json. The first live run restores the previous delivery cache (including the known 15 delivered jobs) and refuses to send if history is unavailable. Up to 30 new jobs per run in numbered report pages; no empty reports, old deadline reminders or weekly repeats. Total source failure exits nonzero without a Telegram message. Distinct reposts with identical company/title/location may be suppressed. Network uncertainty or history push failure can still cause duplicates; exactly-once delivery is not guaranteed. No automatic applications.
 
 ## Sources
 Nine configured company boards via public Lever, Ashby, Greenhouse and SmartRecruiters APIs. Coverage and availability vary. Sources may return worldwide listings, filtered locally. Some board identifiers may be unavailable. Add approved boards in config.json.
