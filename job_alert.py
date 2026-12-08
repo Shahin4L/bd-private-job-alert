@@ -19,7 +19,8 @@ from bs4 import BeautifulSoup
 TZ = ZoneInfo('Asia/Dhaka')
 ROOT = Path(__file__).resolve().parent
 CONFIG = json.loads((ROOT/'config.json').read_text(encoding='utf-8'))
-STATE = ROOT/'.state'/'seen.json'
+STATE = ROOT/'data'/'sent_jobs.json'
+LEGACY_STATE = ROOT/'.state'/'seen.json'
 BD = re.compile(r'\b(bangladesh|dhaka|dacca|gazipur|chattogram|chittagong|narayanganj|savar|ashulia|cumilla|comilla|khulna|rajshahi|sylhet|bogura|bogra|rangpur|mymensingh|barishal|barisal|jashore|jessore|tangail|cox.s bazar|feni|kushtia|pabna|manikganj|munshiganj)\b|বাংলাদেশ|ঢাকা|গাজীপুর|চট্টগ্রাম', re.I)
 LEVEL = re.compile(r'\b(manager|managerial|agm|dgm|gm|hod|head of|(?:department|operations|logistics|supply chain|warehouse|production|procurement|engineering|facility|distribution|transport|business|administration|plant|factory|project|fleet|hub|regional|area|branch) head|director|operations leader)\b|ম্যানেজার|ব্যবস্থাপক', re.I)
 FIELDS = re.compile(r'logistics|supply[ -]?chain|\bscm\b|operations?|courier|express delivery|last[ -]?mile|first[ -]?mile|line[ -]?haul|production|manufactur|procurement|purchas|sourcing|electrical|electronics|\beee\b|warehouse|inventory|distribution|e[ -]?commerce|project management|project manager|facilit|administration|\badmin\b|transport|fleet|general management|general manager|freight|import|export|commercial|sortation|hub|plant|factory|maintenance|engineering|delivery|quality control|quality assurance|\bqc\b|\bqa\b|fulfill?ment|business management|branch manager|area manager|regional manager|লজিস্টিক|সাপ্লাই চেইন|অপারেশন|প্রকিউরমেন্ট|উৎপাদন', re.I)
@@ -49,7 +50,11 @@ def clean_html(value):
 def parse_date(value):
     if not value: return None
     s=str(value).strip().translate(TRANS)
-    try: return date.fromisoformat(s[:10])
+    try:
+        if re.fullmatch(r'\d{4}-\d{2}-\d{2}',s): return date.fromisoformat(s)
+        if re.match(r'^\d{4}-\d{2}-\d{2}[T ]',s):
+            d=datetime.fromisoformat(s.replace('Z','+00:00'))
+            return (d.astimezone(TZ) if d.tzinfo else d.replace(tzinfo=TZ)).date()
     except ValueError: pass
     for fmt in ('%d %b %Y','%d %B %Y','%b %d, %Y','%B %d, %Y','%d-%m-%Y','%d/%m/%Y'):
         try: return datetime.strptime(s,fmt).date()
@@ -102,6 +107,7 @@ def duplicate_key(j):
     return hashlib.sha256(('identity:'+norm(j.company)+'|'+norm(j.title)+'|'+norm(j.location)).encode()).hexdigest()[:32]
 
 def match(j,today):
+    if parse_date(j.published)!=today: return None
     if not allowed_url(j.url) or not LEVEL.search(j.title) or GOV.search(j.company+' '+j.title): return None
     if not BD.search(j.location+' '+j.title): return None
     context=j.title+' '+j.department
@@ -147,7 +153,7 @@ def lever_rows(rows,b):
         loc=' / '.join(filter(None,[c.get('location',''),*(c.get('allLocations') or [])]))
         desc=x.get('descriptionPlain') or clean_html(x.get('description'))
         desc+='\n'+'\n'.join(clean_html(v.get('content')) for v in x.get('lists',[]))
-        out.append(Job(x.get('text',''),b['company'],loc,x.get('hostedUrl',''),'Lever',desc,structured_salary(x.get('salaryRange')),department=c.get('team',''),source_id=str(x.get('id',''))))
+        out.append(Job(x.get('text',''),b['company'],loc,x.get('hostedUrl',''),'Lever',desc,structured_salary(x.get('salaryRange')),published=x.get('publishedAt','') or x.get('published_at',''),department=c.get('team',''),source_id=str(x.get('id',''))))
     return out
 
 def ashby_rows(rows,b):
@@ -161,7 +167,7 @@ def ashby_rows(rows,b):
     return out
 
 def greenhouse_rows(rows,b):
-    return [Job(x.get('title',''),b['company'],(x.get('location') or {}).get('name',''),x.get('absolute_url',''),'Greenhouse',clean_html(x.get('content')),department=' '.join(d.get('name','') for d in x.get('departments',[])),source_id=str(x.get('id',''))) for x in rows]
+    return [Job(x.get('title',''),b['company'],(x.get('location') or {}).get('name',''),x.get('absolute_url',''),'Greenhouse',clean_html(x.get('content')),published=x.get('first_published','') or x.get('published_at',''),department=' '.join(d.get('name','') for d in x.get('departments',[])),source_id=str(x.get('id',''))) for x in rows]
 
 def smart_rows(b):
     base=f"https://api.smartrecruiters.com/v1/companies/{b['id']}/postings";out=[]
@@ -205,6 +211,11 @@ def mail_job_url(url):
             return urlunsplit(('https',host,'/viewjob',urlencode({'jk':q['jk'][0]}),''))
     return ''
 
+def publication_from_text(text):
+    # Explicit absolute publication date only; email receipt is not posting date.
+    m=re.search(r'(?:published(?: on| date)?|posted(?: on| date)?|publication date|প্রকাশের তারিখ)\s*[:：–—-]?\s*(\d{4}-\d{2}-\d{2}|\d{1,2}[-/]\d{1,2}[-/]\d{4}|\d{1,2}\s+[A-Za-z]+\s+\d{4}|[A-Za-z]+\s+\d{1,2},\s*\d{4})',text.translate(TRANS),re.I)
+    return str(parse_date(m.group(1)) or '') if m else ''
+
 def parse_alert_html(html):
     out=[]
     for a in BeautifulSoup(html,'html.parser').find_all('a',href=True):
@@ -215,7 +226,9 @@ def parse_alert_html(html):
             if BD.search(card.get_text(' ',strip=True)) or card.parent is None or len(card.parent.get_text(' ',strip=True))>500: break
             card=card.parent
         context=card.get_text('\n',strip=True);loc=BD.search(context)
-        if loc: out.append(Job(title,'',loc.group(),url,'Job alert email',context,deadline=deadline_from_text(context),email_only=True))
+        if loc:
+            published=publication_from_text(context)
+            if published: out.append(Job(title,'',loc.group(),url,'Job alert email',context,published=published,deadline=deadline_from_text(context),email_only=True))
     return out
 
 def fetch_mail():
@@ -244,12 +257,17 @@ def fetch_mail():
     return out
 
 def load_state():
-    if not STATE.exists(): return {}
-    data=json.loads(STATE.read_text(encoding='utf-8'))
-    return {k:v for k,v in data.items() if isinstance(k,str) and isinstance(v,dict) and parse_date(v.get('seen'))}
+    path=STATE if STATE.exists() else LEGACY_STATE
+    if not path.exists():
+        if os.getenv('REQUIRE_DELIVERY_HISTORY')=='1': raise RuntimeError('Delivery history unavailable; refusing to send')
+        return {}
+    data=json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(data,dict) or not all(isinstance(k,str) and isinstance(v,dict) and parse_date(v.get('seen')) for k,v in data.items()):
+        raise RuntimeError('Delivery history invalid; refusing to send')
+    return data
 
 def save_state(state):
-    STATE.parent.mkdir(exist_ok=True)
+    STATE.parent.mkdir(parents=True,exist_ok=True)
     tmp=STATE.with_suffix('.tmp')
     tmp.write_text(json.dumps(state,sort_keys=True),encoding='utf-8')
     tmp.replace(STATE)
@@ -268,12 +286,12 @@ def send(text):
     except (requests.RequestException,ValueError): raise RuntimeError('Telegram delivery unconfirmed; check credentials/network') from None
     raise RuntimeError('Telegram rate limited')
 
-def format_job(m):
+def format_job(m,n=1):
     j=m['job'];salary=m['salary'] or 'উল্লেখ পাওয়া যায়নি'
     label={'confirmed':'৪০,০০০ টাকার বেশি','review':'যাচাই প্রয়োজন','unknown':'উল্লেখ নেই / আলোচনাসাপেক্ষ'}[m['salary_status']]
     exp=re.search(r'(?:\b\d{1,2}\s*(?:–|-|to)\s*\d{1,2}|\b\d{1,2}\s*\+?)\s*years?\b',j.description,re.I)
     edu=re.search(r'[^\n]{0,45}(?:bachelor|b\.\s*sc\.?|master|degree|diploma)[^\n]{0,95}',j.description,re.I)
-    return '\n'.join([f"🎯 {j.title[:180]} | Match {m['score']}/100",j.company or 'প্রতিষ্ঠান: মূল লিংকে যাচাই করুন',f"📍 {j.location[:150]}",f"💰 {salary[:140]} ({label})",f"অভিজ্ঞতা: {exp.group() if exp else 'মূল বিজ্ঞপ্তি দেখুন'}",f"শিক্ষা: {edu.group().strip()[:140] if edu else 'মূল বিজ্ঞপ্তি দেখুন'}",f"প্রকাশ: {str(parse_date(j.published) or 'অজানা')} | শেষ: {m['deadline'] or 'উল্লেখ পাওয়া যায়নি'}",'⚠️ ইমেইল সূত্র; সক্রিয়তা/বেতন পুনরায় যাচাই করুন' if j.email_only else 'উৎস: প্রকাশ্য কোম্পানি Job Board',j.url])
+    return '\n'.join([f"{n:02d}. {j.company or 'প্রতিষ্ঠান যাচাই প্রয়োজন'}",f"পদ: {j.title[:180]}",f"লোকেশন: {j.location[:150]} | মিল: {m['score']}/100",f"বেতন: {salary[:140]} ({label})",f"অভিজ্ঞতা: {exp.group() if exp else 'মূল বিজ্ঞপ্তি দেখুন'}",f"শিক্ষা: {edu.group().strip()[:140] if edu else 'মূল বিজ্ঞপ্তি দেখুন'}",f"প্রকাশ: {str(parse_date(j.published) or 'অজানা')} | শেষ: {m['deadline'] or 'উল্লেখ পাওয়া যায়নি'}",'উৎস: '+j.source, '⏳ আবেদনের সময়সীমা ২ দিনের মধ্যে' if m['deadline'] and 0<=(parse_date(m['deadline'])-parse_date(j.published)).days<=2 else 'আবেদনের আগে মূল বিজ্ঞপ্তি যাচাই করুন', 'আবেদন: '+canonical(j.url)])
 
 def run(dry=False,weekly=False,delivery_test=False):
     if delivery_test:
@@ -293,10 +311,11 @@ def run(dry=False,weekly=False,delivery_test=False):
     except (imaplib.IMAP4.error,OSError,RuntimeError,ValueError):
         failures.append('Job alert email');print('SOURCE FAILED: email',flush=True)
     if not successes:
-        if not dry: send('⚠️ Private Sector Job Alert: সব উৎসে সংযোগ ব্যর্থ। চাকরি নেই বলে ধরে নেবেন না।')
+        print('ERROR: all sources unavailable; no Telegram message',flush=True)
         return 1
-    state=load_state();cutoff=today-timedelta(days=90)
-    state={k:v for k,v in state.items() if parse_date(v['seen'])>=cutoff}
+    state=load_state()
+    # Preserve old delivery history indefinitely, including the legacy cache.
+    if not dry and not STATE.exists() and LEGACY_STATE.exists(): save_state(state)
     matches=[];keys=set()
     for j in jobs:
         m=match(j,today)
@@ -304,25 +323,29 @@ def run(dry=False,weekly=False,delivery_test=False):
             keys.update((m['key'],m['identity']));matches.append(m)
     matches.sort(key=lambda m:(m['salary_status']=='confirmed',m['score']),reverse=True)
     new=[m for m in matches if m['key'] not in state and m['identity'] not in state]
-    urgent=[m for m in matches if m['deadline'] and 0<=(parse_date(m['deadline'])-today).days<=2 and m['key'] in state and not state[m['key']].get('urgent')]
-    if weekly:
-        selected=[m for m in matches if m in new or (parse_date(state.get(m['key'],{}).get('seen')) and parse_date(state[m['key']]['seen'])>=today-timedelta(days=7))]
-    else: selected=new+urgent
-    selected=selected[:CONFIG['max_new_per_run']]
+    selected=new[:CONFIG['max_new_per_run']]
     stamp=datetime.now(TZ).strftime('%d-%b-%Y | %I:%M %p')
-    header=f"📋 Private Sector {'Weekly Career Report' if weekly else 'Job Alert'}\n{stamp} (BDT)\nনতুন/প্রথমবার দেখা: {len(new)} | জরুরি: {len(urgent)} | মোট মিল: {len(matches)}\nউৎস সচল: {len(successes)} | ব্যর্থ: {', '.join(failures) if failures else 'নেই'}\nপ্রথমবার দেখা মানেই আজ প্রকাশিত নয়। Score আনুমানিক।"
-    if len(new)+len(urgent)>len(selected) and not weekly: header+='\nঅবশিষ্ট নতুন ফল পরের রানে পাঠানোর জন্য রাখা হয়েছে।'
+    header=f"🇧🇩 বেসরকারি চাকরি | নতুন নিয়োগ\n{stamp} (বাংলাদেশ সময়)\nনতুন: {len(selected)} | বেতন >৪০,০০০: {sum(m['salary_status']=='confirmed' for m in selected)} | বেতন যাচাই/অনুল্লিখিত: {sum(m['salary_status']!='confirmed' for m in selected)}\nউৎস সচল: {len(successes)} | সীমিত উৎস: {len(failures)}\nশুধু আজ প্রকাশিত | মিলের স্কোর আনুমানিক।"
     if dry:
         print(header);print(f'DRY RUN: {len(selected)} eligible report items; no Telegram or state changes');return 0
-    send(header)
-    for m in selected:
-        is_urgent=bool(m['deadline'] and 0<=(parse_date(m['deadline'])-today).days<=2)
-        send(('⏰ Deadline approaching\n' if is_urgent else '')+format_job(m))
-        for k in (m['key'],m['identity']):
-            old=state.get(k,{})
-            state[k]={'seen':old.get('seen',str(today)),'urgent':old.get('urgent',False) or is_urgent}
+    if not selected:
+        print('No eligible new jobs; Telegram delivery skipped',flush=True);return 0
+    pages=[];blocks=[];items=[]
+    for n,m in enumerate(selected,1):
+        block=format_job(m,n)
+        if blocks and len(('\n\n'.join(blocks+[block])).encode('utf-16-le'))//2>3200:
+            pages.append((blocks,items));blocks=[];items=[]
+        blocks.append(block);items.append(m)
+    if blocks: pages.append((blocks,items))
+    for i,(blocks,items) in enumerate(pages,1):
+        message=f"{header}\nপর্ব {i}/{len(pages)}\n\n"+'\n\n'.join(blocks)
+        if len(message.encode('utf-16-le'))//2>4096: raise RuntimeError('Telegram report exceeds message limit')
+        send(message)
+        for m in items:
+            for k in (m['key'],m['identity']):
+                state[k]={'seen':str(today)}
         save_state(state);time.sleep(1.1)
-    print(f'Telegram accepted: {len(selected)} job messages plus header');return 0
+    print(f'Telegram accepted: {len(selected)} fresh jobs in {len(pages)} report pages');return 0
 
 def main():
     p=argparse.ArgumentParser()
