@@ -1,7 +1,7 @@
 name: Private Sector Smart Job Alert
 on:
   schedule:
-    - cron: '0 2,8,14 * * *'
+    - cron: '13 2,8,14 * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -27,51 +27,6 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest -v
-  migrate_history:
-    needs: test
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    concurrency:
-      group: private-job-alert-delivery
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Restore previously delivered fingerprints
-        if: hashFiles('data/sent_jobs.json') == ''
-        uses: actions/cache/restore@v4
-        with:
-          path: .state
-          key: private-job-alert-v1-47880310967-1
-          restore-keys: private-job-alert-v1-
-      - name: Migrate and validate history without sending any message
-        if: hashFiles('data/sent_jobs.json') == ''
-        run: |
-          python -m pip install -r requirements.txt
-          python - <<'PY'
-          import job_alert as j
-          if not j.LEGACY_STATE.exists():
-              raise SystemExit("ERROR: legacy history missing; no delivery allowed")
-          old = j.load_state()
-          if not old:
-              raise SystemExit("ERROR: legacy history unexpectedly empty")
-          j.save_state(old)
-          assert j.load_state() == old
-          print(f"Migrated {len(old)} delivery fingerprints; no Telegram message sent.")
-          PY
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- data/sent_jobs.json
-          git commit -m "chore: migrate historical delivered fingerprints [skip ci]"
-          git pull --rebase origin main
-          git push origin HEAD:main
   alert:
     needs: test
     if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
@@ -90,13 +45,6 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
-      - name: Restore legacy delivery history once
-        if: hashFiles('data/sent_jobs.json') == '' && (github.event_name == 'schedule' || inputs.mode == 'live')
-        uses: actions/cache/restore@v4
-        with:
-          path: .state
-          key: private-job-alert-v1-47880310967-1
-          restore-keys: private-job-alert-v1-
       - name: Collect and notify
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
