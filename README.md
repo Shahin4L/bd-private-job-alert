@@ -30,3 +30,6 @@ python -m unittest -v
 python job_alert.py --dry-run
 
 GitHub Secrets are required for real Telegram delivery; tests mock credentials. Free-service coverage and quotas may change.
+
+## Production QA hardening — Private V2.1
+Current scheduled start (Bangladesh time): 08:13, 14:13, 20:13. This supersedes the original top-of-hour times; staggered minutes reduce peak-hour queue contention but GitHub does not guarantee exact timing. Live delivery fails closed if the permanent history is absent. Ambiguous Telegram responses are quarantined in history instead of automatically replayed (possible missed delivery; inspect Actions errors). Do not delete or restore an older history file. Strict freshness rules and no empty report behavior are retained. No paid dependencies added.
