@@ -316,7 +316,8 @@ def run(dry=False,weekly=False,delivery_test=False):
     except (imaplib.IMAP4.error,OSError,RuntimeError,ValueError):
         failures.append('Job alert email');print('SOURCE FAILED: email',flush=True)
     if not successes:
-        print('ERROR: all sources unavailable; no Telegram message',flush=True)
+        if not dry: send('⚠️ Private Job Alert: all sources unavailable; new jobs cannot be verified.')
+        print('ERROR: all sources unavailable',flush=True)
         return 1
     state=load_state()
     if not dry and os.getenv('REQUIRE_DELIVERY_HISTORY')=='1' and not STATE.exists():
@@ -338,7 +339,8 @@ def run(dry=False,weekly=False,delivery_test=False):
     if dry:
         print(header);print(f'DRY RUN: {len(selected)} eligible report items; no Telegram or state changes');return 0
     if not selected:
-        print('No eligible new jobs; Telegram delivery skipped',flush=True);return 0
+        send(f'Private Job Alert | {stamp} (BD)\nNew eligible jobs: 0\nSources OK: {len(successes)}; failed: {len(failures)}\nDated records: {sum(bool(parse_date(j.published)) for j in jobs)}/{len(jobs)}\n' + ('Limited coverage: ' + ', '.join(failures) if failures else 'Scan completed for checked sources.'))
+        print('No eligible new jobs; scan status delivered',flush=True);return 0
     pages=[];blocks=[];items=[]
     for n,m in enumerate(selected,1):
         block=format_job(m,n)
