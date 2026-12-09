@@ -121,4 +121,30 @@ class Tests(unittest.TestCase):
                 self.assertEqual(j.load_state(),old)
                 state.write_text('{"bad":{}}')
                 with self.assertRaises(RuntimeError): j.load_state()
+    @patch.dict('os.environ',{'TELEGRAM_BOT_TOKEN':'fake','TELEGRAM_CHAT_ID':'fake'})
+    @patch('job_alert.requests.post',side_effect=j.requests.Timeout())
+    def test_uncertain_delivery_not_retried(self,post):
+        with self.assertRaises(j.DeliveryUncertain): j.send('test')
+        self.assertEqual(post.call_count,1)
+
+    @patch.dict('os.environ',{'TELEGRAM_BOT_TOKEN':'fake','TELEGRAM_CHAT_ID':'fake'})
+    @patch('job_alert.requests.post')
+    def test_oversize_message_never_sent(self,post):
+        with self.assertRaises(RuntimeError): j.send('x'*4097)
+        post.assert_not_called()
+
+    @patch('job_alert.fetch_mail',return_value=None)
+    @patch('job_alert.fetch_board')
+    @patch('job_alert.load_state',return_value={})
+    @patch('job_alert.send',side_effect=j.DeliveryUncertain('uncertain'))
+    @patch('job_alert.save_state')
+    def test_uncertain_page_quarantined(self,save,send,load,board,mail):
+        now=j.datetime.now(j.TZ).date().isoformat()
+        job=self.job(published=now)
+        board.return_value=[job]
+        with patch('job_alert.STATE') as state:
+            state.exists.return_value=True
+            with self.assertRaises(j.DeliveryUncertain): j.run()
+        self.assertTrue(save.call_args.args[0][j.job_key(job)]['uncertain'])
+
 if __name__=='__main__': unittest.main()
