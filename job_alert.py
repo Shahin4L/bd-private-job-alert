@@ -272,18 +272,23 @@ def save_state(state):
     tmp.write_text(json.dumps(state,sort_keys=True),encoding='utf-8')
     tmp.replace(STATE)
 
+class DeliveryUncertain(RuntimeError): pass
+
 def send(text):
     token=os.getenv('TELEGRAM_BOT_TOKEN','').strip();chat=os.getenv('TELEGRAM_CHAT_ID','').strip()
     if not token or not chat: raise RuntimeError('Telegram secrets missing')
+    if len(text.encode('utf-16-le'))//2>4096: raise RuntimeError('Telegram report exceeds message limit')
     try:
         for i in range(2):
             r=requests.post(f'https://api.telegram.org/bot{token}/sendMessage',json={'chat_id':chat,'text':text,'disable_web_page_preview':True},timeout=(8,30))
             if r.status_code==429 and i==0:
                 delay=r.json().get('parameters',{}).get('retry_after',2)
                 if isinstance(delay,int) and 0<=delay<=60: time.sleep(delay+1);continue
-            if not r.ok or not r.json().get('ok'): raise RuntimeError(f'Telegram HTTP {r.status_code}')
+            if r.status_code>=500: raise DeliveryUncertain('Telegram server error; delivery uncertain')
+            if not r.ok: raise RuntimeError(f'Telegram HTTP {r.status_code}')
+            if r.json().get('ok') is not True: raise DeliveryUncertain('Telegram acceptance uncertain')
             return
-    except (requests.RequestException,ValueError): raise RuntimeError('Telegram delivery unconfirmed; check credentials/network') from None
+    except (requests.RequestException,ValueError,AttributeError): raise DeliveryUncertain('Telegram delivery uncertain; quarantined to prevent repeat') from None
     raise RuntimeError('Telegram rate limited')
 
 def format_job(m,n=1):
@@ -314,9 +319,13 @@ def run(dry=False,weekly=False,delivery_test=False):
         print('ERROR: all sources unavailable; no Telegram message',flush=True)
         return 1
     state=load_state()
+    if not dry and os.getenv('REQUIRE_DELIVERY_HISTORY')=='1' and not STATE.exists():
+        raise RuntimeError('Permanent delivery history missing; refusing to restore obsolete cache automatically')
     # Preserve old delivery history indefinitely, including the legacy cache.
     if not dry and not STATE.exists() and LEGACY_STATE.exists(): save_state(state)
     matches=[];keys=set()
+    print(f'SOURCE SUMMARY: {len(jobs)} records; {sum(bool(parse_date(j.published)) for j in jobs)} explicitly dated; {len(failures)} unavailable sources',flush=True)
+    if failures: print('::warning title=Limited private job coverage::Some sources unavailable; report is not exhaustive.',flush=True)
     for j in jobs:
         m=match(j,today)
         if m and m['key'] not in keys and m['identity'] not in keys:
@@ -340,7 +349,13 @@ def run(dry=False,weekly=False,delivery_test=False):
     for i,(blocks,items) in enumerate(pages,1):
         message=f"{header}\nপর্ব {i}/{len(pages)}\n\n"+'\n\n'.join(blocks)
         if len(message.encode('utf-16-le'))//2>4096: raise RuntimeError('Telegram report exceeds message limit')
-        send(message)
+        try: send(message)
+        except DeliveryUncertain:
+            for m in items:
+                for k in (m['key'],m['identity']): state[k]={'seen':str(today),'uncertain':True}
+            save_state(state)
+            print('::error title=Delivery uncertain::Fingerprints quarantined; automatic replay prevented.',flush=True)
+            raise
         for m in items:
             for k in (m['key'],m['identity']):
                 state[k]={'seen':str(today)}
