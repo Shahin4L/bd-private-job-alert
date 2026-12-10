@@ -87,7 +87,7 @@ class Tests(unittest.TestCase):
         with patch('job_alert.STATE') as state, patch('job_alert.LEGACY_STATE') as legacy:
             state.exists.return_value=True
             self.assertEqual(j.run(weekly=True),0)
-        send.assert_not_called()
+        send.assert_called_once(); self.assertIn("New eligible jobs: 0", send.call_args.args[0])
 
     @patch('job_alert.fetch_mail',return_value=None)
     @patch('job_alert.fetch_board',return_value=[])
@@ -97,7 +97,7 @@ class Tests(unittest.TestCase):
         with patch('job_alert.STATE') as state:
             state.exists.return_value=True
             self.assertEqual(j.run(),0)
-        send.assert_not_called()
+        send.assert_called_once(); self.assertIn("New eligible jobs: 0", send.call_args.args[0])
 
     def test_report_format(self):
         m=j.match(self.job(),TODAY)
