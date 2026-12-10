@@ -106,8 +106,16 @@ def duplicate_key(j):
     norm=lambda s:re.sub(r'[^\w]+','',s.casefold())
     return hashlib.sha256(('identity:'+norm(j.company)+'|'+norm(j.title)+'|'+norm(j.location)).encode()).hexdigest()[:32]
 
+
+def recovery_days():
+    # Bounded recovery; default strict mode remains available for tests and manual use.
+    return 2 if os.getenv("JOB_RECOVERY_DAYS") == "2" else 0
+
+def publication_in_window(published, today):
+    return published is not None and today - timedelta(days=recovery_days()) <= published <= today
+
 def match(j,today):
-    if parse_date(j.published)!=today: return None
+    if not publication_in_window(parse_date(j.published), today): return None
     if not allowed_url(j.url) or not LEVEL.search(j.title) or GOV.search(j.company+' '+j.title): return None
     if not BD.search(j.location+' '+j.title): return None
     context=j.title+' '+j.department
@@ -296,7 +304,7 @@ def format_job(m,n=1):
     label={'confirmed':'৪০,০০০ টাকার বেশি','review':'যাচাই প্রয়োজন','unknown':'উল্লেখ নেই / আলোচনাসাপেক্ষ'}[m['salary_status']]
     exp=re.search(r'(?:\b\d{1,2}\s*(?:–|-|to)\s*\d{1,2}|\b\d{1,2}\s*\+?)\s*years?\b',j.description,re.I)
     edu=re.search(r'[^\n]{0,45}(?:bachelor|b\.\s*sc\.?|master|degree|diploma)[^\n]{0,95}',j.description,re.I)
-    return '\n'.join([f"{n:02d}. {j.company or 'প্রতিষ্ঠান যাচাই প্রয়োজন'}",f"পদ: {j.title[:180]}",f"লোকেশন: {j.location[:150]} | মিল: {m['score']}/100",f"বেতন: {salary[:140]} ({label})",f"অভিজ্ঞতা: {exp.group() if exp else 'মূল বিজ্ঞপ্তি দেখুন'}",f"শিক্ষা: {edu.group().strip()[:140] if edu else 'মূল বিজ্ঞপ্তি দেখুন'}",f"প্রকাশ: {str(parse_date(j.published) or 'অজানা')} | শেষ: {m['deadline'] or 'উল্লেখ পাওয়া যায়নি'}",'উৎস: '+j.source, '⏳ আবেদনের সময়সীমা ২ দিনের মধ্যে' if m['deadline'] and 0<=(parse_date(m['deadline'])-parse_date(j.published)).days<=2 else 'আবেদনের আগে মূল বিজ্ঞপ্তি যাচাই করুন', 'আবেদন: '+canonical(j.url)])
+    return '\n'.join([f"{n:02d}. {j.company or 'প্রতিষ্ঠান যাচাই প্রয়োজন'}",f"পদ: {j.title[:180]}",f"লোকেশন: {j.location[:150]} | মিল: {m['score']}/100",f"বেতন: {salary[:140]} ({label})",f"অভিজ্ঞতা: {exp.group() if exp else 'মূল বিজ্ঞপ্তি দেখুন'}",f"শিক্ষা: {edu.group().strip()[:140] if edu else 'মূল বিজ্ঞপ্তি দেখুন'}",f"প্রকাশ: {str(parse_date(j.published) or 'অজানা')} | শেষ: {m['deadline'] or 'উল্লেখ পাওয়া যায়নি'}",'উৎস: '+j.source, '⏳ আবেদনের সময়সীমা ২ দিনের মধ্যে' if m['deadline'] and 0<=(parse_date(m['deadline'])-datetime.now(TZ).date()).days<=2 else 'আবেদনের আগে মূল বিজ্ঞপ্তি যাচাই করুন', 'আবেদন: '+canonical(j.url)])
 
 def run(dry=False,weekly=False,delivery_test=False):
     if delivery_test:
@@ -337,7 +345,7 @@ def run(dry=False,weekly=False,delivery_test=False):
     new=[m for m in matches if m['key'] not in state and m['identity'] not in state]
     selected=new[:CONFIG['max_new_per_run']]
     stamp=datetime.now(TZ).strftime('%d-%b-%Y | %I:%M %p')
-    header=f"🇧🇩 বেসরকারি চাকরি | নতুন নিয়োগ\n{stamp} (বাংলাদেশ সময়)\nনতুন: {len(selected)} | বেতন >৪০,০০০: {sum(m['salary_status']=='confirmed' for m in selected)} | বেতন যাচাই/অনুল্লিখিত: {sum(m['salary_status']!='confirmed' for m in selected)}\nউৎস সচল: {len(successes)} | সীমিত উৎস: {len(failures)}\nশুধু আজ প্রকাশিত | মিলের স্কোর আনুমানিক।"
+    header=f"🇧🇩 বেসরকারি চাকরি | নতুন নিয়োগ\n{stamp} (বাংলাদেশ সময়)\nনতুন: {len(selected)} | বেতন >৪০,০০০: {sum(m['salary_status']=='confirmed' for m in selected)} | বেতন যাচাই/অনুল্লিখিত: {sum(m['salary_status']!='confirmed' for m in selected)}\nউৎস সচল: {len(successes)} | সীমিত উৎস: {len(failures)}\nপ্রকাশ: আজ ও recovery mode-এ আগের সর্বোচ্চ ২ দিন | মিলের স্কোর আনুমানিক।"
     if dry:
         print(header);print(f'DRY RUN: {len(selected)} eligible report items; no Telegram or state changes');return 0
     if not selected:
