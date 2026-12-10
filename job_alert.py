@@ -313,6 +313,8 @@ def run(dry=False,weekly=False,delivery_test=False):
         rows=fetch_mail()
         if rows is not None:
             jobs.extend(rows);successes.append('Job alert email');print(f'SOURCE OK: email: {len(rows)}',flush=True)
+        else:
+            print('SOURCE NOT CONFIGURED: optional job alert email',flush=True)
     except (imaplib.IMAP4.error,OSError,RuntimeError,ValueError):
         failures.append('Job alert email');print('SOURCE FAILED: email',flush=True)
     if not successes:
