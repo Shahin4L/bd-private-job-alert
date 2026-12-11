@@ -343,13 +343,13 @@ def run(dry=False,weekly=False,delivery_test=False):
             keys.update((m['key'],m['identity']));matches.append(m)
     matches.sort(key=lambda m:(m['salary_status']=='confirmed',m['score']),reverse=True)
     new=[m for m in matches if m['key'] not in state and m['identity'] not in state]
-    selected=new[:CONFIG['max_new_per_run']]
+    selected=new
     stamp=datetime.now(TZ).strftime('%d-%b-%Y | %I:%M %p')
     header=f"🇧🇩 বেসরকারি চাকরি | নতুন নিয়োগ\n{stamp} (বাংলাদেশ সময়)\nনতুন: {len(selected)} | বেতন >৪০,০০০: {sum(m['salary_status']=='confirmed' for m in selected)} | বেতন যাচাই/অনুল্লিখিত: {sum(m['salary_status']!='confirmed' for m in selected)}\nউৎস সচল: {len(successes)} | সীমিত উৎস: {len(failures)}\nপ্রকাশ: আজ ও recovery mode-এ আগের সর্বোচ্চ ২ দিন | মিলের স্কোর আনুমানিক।"
     if dry:
         print(header);print(f'DRY RUN: {len(selected)} eligible report items; no Telegram or state changes');return 0
     if not selected:
-        send(f'Private Job Alert | {stamp} (BD)\nNew eligible jobs: 0\nSources OK: {len(successes)}; failed: {len(failures)}\nDated records: {sum(bool(parse_date(j.published)) for j in jobs)}/{len(jobs)}\n' + ('Limited coverage: ' + ', '.join(failures) if failures else 'Scan completed for checked sources.'))
+        send(f'Private Job Alert | {stamp} (BD)\nNew eligible jobs: 0\nSources OK: {len(successes)}; failed: {len(failures)}\nDated records: {sum(bool(parse_date(j.published)) for j in jobs)}/{len(jobs)}\nযাচাইকৃত উৎসে নতুন যোগ্য চাকরি পাওয়া যায়নি।\nরিপোর্ট: https://github.com/Shahin4L/bd-private-job-alert/actions\n' + ('Limited coverage: ' + ', '.join(failures) if failures else 'Scan completed for checked sources.'))
         print('No eligible new jobs; scan status delivered',flush=True);return 0
     pages=[];blocks=[];items=[]
     for n,m in enumerate(selected,1):

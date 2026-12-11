@@ -1,7 +1,7 @@
 name: Private Sector Smart Job Alert
 on:
   schedule:
-    - cron: '13 2,8,14 * * *'
+    - cron: '0 14 * * *' # Asia/Dhaka 20:00 daily
   workflow_dispatch:
     inputs:
       mode:
